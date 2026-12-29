@@ -14,3 +14,5 @@ Miss your call and your rival gets 1. The last of seven rounds counts double.
 - **Challenge by link:** play first, then send a link. Your friend plays the same questions and can send the result back. The match lives in the link, so there is no server.
 
 Open `index.html` to play. Add questions at the **end** of `questions.js`; existing links refer to them by position.
+
+After changing `style.css`, `questions.js` or `game.js`, change the matching `?v=` value in `index.html`. It makes browsers load the new file instead of mixing old and new ones from their cache.
