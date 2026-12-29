@@ -1,5 +1,5 @@
 // [category, question, answer, unit, note]
-// unit "$" shows money; "year" uses a calendar line; anything else follows the number.
+// unit "$" shows money; "year" shows a plain year; anything else follows the number.
 // Challenge links refer to questions by position: only ever add to the END of this list.
 const QUESTIONS=[
 ['Size','How tall is the Eiffel Tower, including its antenna?',1083,'feet','That is about 330 meters.'],

@@ -1,22 +1,12 @@
 'use strict';
-const ROUNDS=7,SECONDS=25,MAXGAP=.5,app=document.getElementById('app');
+const ROUNDS=7,SECONDS=30,app=document.getElementById('app');
+const CALLS=[['Ballpark',1],['Close',2],['Dead on',3]];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('gap-'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('gap-'+k,JSON.stringify(v))}catch{}}};
-const cleanName=(s,d)=>String(s??'').trim().slice(0,14)||d;
-let G=null,timer=0;
+const cleanName=(s,d)=>String(s??'').trim().slice(0,12)||d;
+let G=null,timer=0,counter=0,keys=null;
 
-/* ---------- the line each question sits on ---------- */
-function lineFor(id){
-  const [, ,a,unit]=QUESTIONS[id];
-  if(unit==='year')return{year:true,lo:1850,hi:2025,pos:v=>(v-1850)/175,val:p=>Math.round(1850+p*175)};
-  // Three powers of ten, with the answer at a scattered (but repeatable) spot.
-  const h=Math.abs(Math.sin((id+1)*127.1)*43758.5453)%1,f=.15+h*.7;
-  let lo=Math.max(unit==='$'?.1:1,a/10**(3*f));
-  lo=+lo.toPrecision(1);
-  return{lo,hi:lo*1000,pos:v=>Math.log10(v/lo)/3,val:p=>+(lo*10**(3*p)).toPrecision(3)};
-}
-const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function num(v,year){
   if(year)return String(v);
   for(const [n,w] of [[1e9,'billion'],[1e6,'million']])if(v>=n)return +(v/n).toFixed(2)+' '+w;
@@ -27,28 +17,21 @@ function show(v,unit){
   if(unit==='$')return '$'+(v<100&&v%1?v.toFixed(2):num(v));
   return num(v)+(unit==='°F'?'':' ')+unit;
 }
-function parse(s){
-  const m=String(s).toLowerCase().replace(/[$,\s]/g,'').match(/^(\d*\.?\d+)(k|thousand|m|million|b|billion)?$/);
-  return m?+m[1]*({k:1e3,t:1e3,m:1e6,b:1e9}[m[2]?.[0]]||1):NaN;
-}
-const short=v=>v>=1e9?v/1e9+'B':v>=1e6?v/1e6+'M':v>=1e3?v/1e3+'K':String(+v.toPrecision(3));
-function tape(L){
-  let t='';
-  const tick=(v,major)=>{const p=L.pos(v);if(p<-1e-9||p>1+1e-9)return;
-    t+=`<span class="tick${major?' m':''}" style="left:calc(14px + (100% - 28px)*${p})">${major&&p>.03&&p<.97?`<b>${L.year?v:short(v)}</b>`:''}</span>`};
-  if(L.year)for(let y=1850;y<=2025;y+=5)tick(y,y%25===0);
-  else for(let e=Math.floor(Math.log10(L.lo));e<=Math.ceil(Math.log10(L.hi));e++)for(let d=1;d<10;d++)tick(+(d*10**e).toPrecision(1),d===1);
-  return `<div class="tape">${t}</div>`;
-}
 
 /* ---------- rules ---------- */
+// How far a call reaches around a guess. Years go by plain distance, everything else by proportion.
+function reach(id,g,c){
+  if(QUESTIONS[id][3]==='year'){const d=[25,10,3][c];return[g-d,g+d]}
+  const [a,b]=[[.5,2],[.75,1.25],[.9,1.1]][c],u=g>=100?1:100; // round outward, so what is shown is what is judged
+  return[Math.floor(+(g*a*u).toPrecision(12))/u,Math.ceil(+(g*b*u).toPrecision(12))/u];
+}
+const reachText=(id,g,c)=>{const [a,b]=reach(id,g,c),u=QUESTIONS[id][3];return (u==='$'?show(a,u):num(a,u==='year'))+' to '+show(b,u)};
 const worth=i=>i===ROUNDS-1?2:1;
-function caught(id,r){const a=QUESTIONS[id][2];return !!r&&r[0]<=a&&a<=r[1]}
-function gap(id,r){const L=lineFor(id);return L.pos(r[1])-L.pos(r[0])}
+function landed(id,[g,c]){if(g===null)return false;const [a,b]=reach(id,g,c),x=QUESTIONS[id][2];return a<=x&&x<=b}
 function points(i){
-  const id=G.q[i],r=[G.r[0][i],G.r[1][i]],c=r.map(x=>caught(id,x));
-  if(c[0]&&c[1]){const d=gap(id,r[0])-gap(id,r[1]);if(Math.abs(d)>1e-9)c[d>0?0:1]=false}
-  return c.map(x=>x?worth(i):0);
+  const t=[0,0];
+  for(const k of [0,1]){const r=G.r[k][i];landed(G.q[i],r)?t[k]+=CALLS[r[1]][1]*worth(i):t[1-k]+=worth(i)}
+  return t;
 }
 function totals(n=ROUNDS){const t=[0,0];for(let i=0;i<n;i++)points(i).forEach((p,k)=>t[k]+=p);return t}
 
@@ -67,181 +50,178 @@ function markSeen(id){const s=store.get('seen',[]);store.set('seen',[...new Set(
 
 /* ---------- challenge links ---------- */
 function encode(){
-  const d={v:1,q:G.q,n:G.r[1].length?G.names:[G.names[0]],r:G.r[1].length?G.r:[G.r[0]]};
+  const both=G.r[1].length,d={v:2,q:G.q,n:both?G.names:[G.names[0]],r:both?G.r:[G.r[0]]};
   return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(d)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decode(s){
   try{
     const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
     const okQ=Array.isArray(d.q)&&d.q.length===ROUNDS&&new Set(d.q).size===ROUNDS&&d.q.every(i=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length);
-    const okR=okQ&&Array.isArray(d.r)&&[1,2].includes(d.r.length)&&d.r.every(p=>Array.isArray(p)&&p.length===ROUNDS&&p.every((x,i)=>{
-      const L=lineFor(d.q[i]);return Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[0]<=x[1]&&x[0]>=L.lo*.99&&x[1]<=L.hi*1.01}));
-    if(d.v!==1||!okR||!Array.isArray(d.n))return null;
+    const okR=Array.isArray(d.r)&&[1,2].includes(d.r.length)&&d.r.every(p=>Array.isArray(p)&&p.length===ROUNDS&&p.every(x=>
+      Array.isArray(x)&&x.length===2&&(x[0]===null||Number.isFinite(x[0])&&x[0]>0&&x[0]<1e12)&&[0,1,2].includes(x[1])));
+    if(d.v!==2||!okQ||!okR||!Array.isArray(d.n))return null;
     return{q:d.q,r:[d.r[0],d.r[1]||[]],names:[cleanName(d.n[0],'Player 1'),cleanName(d.n[1],'Player 2')]};
   }catch{return null}
 }
 const linkFor=()=>location.href.split('#')[0]+'#c='+encode();
 
 /* ---------- screens ---------- */
-function screen(html,focus){clearInterval(timer);app.innerHTML=html;scrollTo(0,0);const f=focus&&$(focus);if(f)f.focus({preventScroll:true})}
-const tag=k=>`<span class="c${k}">${esc(G.names[k])}</span>`;
+function screen(html,tone=0){
+  clearInterval(timer);cancelAnimationFrame(counter);keys=null;
+  app.innerHTML=html;scrollTo(0,0);
+  document.querySelector('meta[name=theme-color]').content=tone?'#d6f24b':'#b9a5ff';
+  const h=app.querySelector('h1,h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}
+  if($('quit'))$('quit').onclick=()=>{if(confirm('Quit this match?'))home()};
+}
+const nm=k=>esc(G.names[k]);
 function head(n){
   const t=G.mode==='send'?null:totals(n);
-  return `<header><div class="score">${t?[0,1].map(k=>`<span class="c${k}">${esc(G.names[k])} ${t[k]}</span>`).join(''):`<span>${tag(0)}'s challenge</span>`}</div><button class="quiet" id="quit">Quit</button></header>`;
+  return `<div class="bar">${t?`<span>${nm(0)} ${t[0]}</span><span>${nm(1)} ${t[1]}</span>`:`<span>Round ${G.i+1} of ${ROUNDS}</span>`}<button class="x" id="quit" aria-label="Quit match">×</button></div>`;
 }
-function wireQuit(){$('quit').onclick=()=>{if(confirm('Quit this match?'))home()}}
 
 function home(msg=''){
   G=null;if(location.hash)history.replaceState(null,'',location.pathname+location.search);
-  const n=store.get('names',['','']);
-  screen(`<div class="hero"><h1>Mind the Gap</h1>
-  <div class="tape" aria-hidden="true">${Array.from({length:41},(_,i)=>`<span class="tick${i%5?'':' m'}" style="left:${i*2.5}%"></span>`).join('')}<span class="fill" style="left:35%;width:22.5%"></span></div>
-  <p>Same question, two secret ranges. Catch the answer inside yours to score. If you both catch it, the <b>tighter range wins</b>.</p></div>
-  ${msg?`<p role="alert"><b>${esc(msg)}</b></p>`:''}
-  <form class="stack" id="f"><div class="two">
-  <div class="field"><label for="n0" class="c0">Player 1</label><input type="text" id="n0" maxlength="14" autocomplete="off" value="${esc(n?.[0]||'')}"></div>
-  <div class="field"><label for="n1" class="c1">Player 2</label><input type="text" id="n1" maxlength="14" autocomplete="off" value="${esc(n?.[1]||'')}"></div></div>
-  <button class="go wide">Play on this screen</button>
-  <button type="button" class="wide" id="send">Challenge a friend by link</button></form>
-  <p class="soft" style="margin-top:16px">Seven rounds, ${SECONDS} seconds a turn. The last round counts double. For a link challenge, you play first as Player 1, then your friend plays the same questions.</p>`);
+  let n=store.get('names',[]);if(!Array.isArray(n))n=[];
+  screen(`<form id="f" class="home" style="flex:1;display:flex;flex-direction:column">
+  <div class="pane t0 a"><h1>Mind<br>the Gap</h1><p class="lead" style="margin-top:20px">Name a number. Say how sure you are. Bold calls score more, but a miss gives your rival a point.</p>${msg?`<p role="alert" style="margin-top:14px"><b>${esc(msg)}</b></p>`:''}</div>
+  <div class="pane t1 b"><div class="vs"><input class="nm" id="n0" maxlength="12" placeholder="Player 1" aria-label="Player 1 name" autocomplete="off" value="${esc(n[0]||'')}"><span>vs</span><input class="nm" id="n1" maxlength="12" placeholder="Player 2" aria-label="Player 2 name" autocomplete="off" value="${esc(n[1]||'')}"></div>
+  <button class="btn">Play on one screen</button><div class="gap"></div><button type="button" class="btn alt" id="send">Challenge by link</button></div></form>`);
   const begin=mode=>{
-    const names=[cleanName($('n0').value,'Player 1'),cleanName($('n1').value,'Player 2')];
-    store.set('names',[$('n0').value,$('n1').value]);
-    G={mode,names,q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};
-    mode==='local'?intro():turn(0);
+    const v=[$('n0').value,$('n1').value];store.set('names',v);
+    G={mode,names:v.map((x,k)=>cleanName(x,'Player '+(k+1))),q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};
+    mode==='local'?ready(0):turn(0);
   };
   $('f').onsubmit=e=>{e.preventDefault();begin('local')};
   $('send').onclick=()=>begin('send');
 }
 
-function intro(){
-  const i=G.i,first=i%2;
-  screen(`${head(i)}<h2>Round ${i+1} of ${ROUNDS}</h2>
-  <p style="margin-top:8px">${worth(i)>1?'<b>Last round. This one is worth 2 points.</b> ':''}${tag(first)} goes first. ${tag(1-first)}, look away.</p>
-  <button class="go wide" id="ok">${esc(G.names[first])} is ready</button>
-  <div style="margin-top:34px"><p class="soft"><b>Sabotage:</b> once per match, choose the question you both have to answer. Pick one you know and they don't.</p>
-  <div class="two">${[0,1].map(k=>`<button id="s${k}" ${G.sab[k]||i in G.by?'disabled':''}>${esc(G.names[k])}${G.sab[k]?': used':' sabotages'}</button>`).join('')}</div></div>`,'ok');
-  wireQuit();$('ok').onclick=()=>turn(first);
-  [0,1].forEach(k=>$('s'+k).onclick=()=>sabotage(k));
+// Hand-over screen, filled with the colour of whoever plays next.
+function ready(k){
+  const i=G.i,fresh=G.r[1-k][i]===undefined,can=fresh&&!(i in G.by)&&!(G.sab[0]&&G.sab[1]);
+  screen(`<div class="pane full t${k}">${head(i)}<div class="mid"><h1 class="huge">${nm(k)}, you're up</h1>
+  <p class="lead">${fresh?`Round ${i+1} of ${ROUNDS}.${worth(i)>1?' Everything counts double.':''}`:`${nm(1-k)} is locked in.`} ${nm(1-k)}, look away.</p></div>
+  ${can?`<p><b>Sabotage</b> lets you choose this round's question. You each get one.</p><div class="sab">${[0,1].map(j=>`<button class="btn alt" id="s${j}" ${G.sab[j]?'disabled':''}>${nm(j)}</button>`).join('')}</div><div class="gap"></div>`:''}
+  <button class="btn" id="ok">Show the question</button></div>`,k);
+  $('ok').onclick=()=>turn(k);
+  if(can)[0,1].forEach(j=>$('s'+j).onclick=()=>sabotage(j));
 }
 function sabotage(k){
   const opts=deal(3,G.q);G.sab[k]=true;G.by[G.i]=k;
-  screen(`${head(G.i)}<h2>${tag(k)}, pick your weapon</h2><p style="margin-top:8px">${tag(1-k)}, look away. You'll both answer this one.</p>
-  <div class="stack">${opts.map(o=>`<button class="pick" data-q="${o}">${esc(QUESTIONS[o][1])}</button>`).join('')}</div>`);
-  wireQuit();
-  app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{G.q[G.i]=+b.dataset.q;intro()});
-}
-function pass(k){
-  screen(`${head(G.i)}<h2>Locked in.</h2><p style="margin-top:8px">Hand it to ${tag(k)}. No peeking, no hints.</p><button class="go wide" id="ok">${esc(G.names[k])} is ready</button>`,'ok');
-  wireQuit();$('ok').onclick=()=>turn(k);
+  screen(`<div class="pane full t${k}">${head(G.i)}<div class="mid"><h2 style="font-size:46px">${nm(k)}, pick the question</h2><p class="lead">You'll both answer it, so choose one that will hurt ${nm(1-k)} more.</p></div>
+  <div class="calls">${opts.map(o=>`<button class="call" data-q="${o}"><strong style="font-size:20px">${esc(QUESTIONS[o][1])}</strong></button>`).join('')}</div></div>`,k);
+  app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{G.q[G.i]=+b.dataset.q;ready(G.i%2)});
 }
 
 function turn(k){
-  const i=G.i,id=G.q[i],[cat,q,,unit]=QUESTIONS[id],L=lineFor(id);
-  let lo=L.val(.25),hi=L.val(.75);
-  screen(`${head(i)}<div class="card"><div class="meta"><span>${cat}, round ${i+1} of ${ROUNDS}${worth(i)>1?', double points':''}</span><span class="clock" id="clock" role="timer">${SECONDS}s</span></div>
-  <h2 id="q" tabindex="-1" style="outline:none">${esc(q)}</h2></div>
-  ${i in G.by?`<p>Sabotaged by ${tag(G.by[i])}.</p>`:''}
-  <div class="ruler" style="--c:var(--p${k})">${tape(L)}<span class="fill" id="fill"></span>
-  <input class="slide" type="range" id="a" min="0" max="1000" aria-label="Lowest it could be"><input class="slide" type="range" id="b" min="0" max="1000" aria-label="Highest it could be"><div class="pad"></div></div>
-  <div class="two ends"><div class="field"><label for="ta">From${unit==='year'?'':unit==='$'?' ($)':' ('+unit+')'}</label><input type="text" id="ta" autocomplete="off"></div>
-  <div class="field"><label for="tb">To</label><input type="text" id="tb" autocomplete="off"></div></div>
-  <p class="hint soft" id="hint" role="status">Drag the ends, or type numbers.</p>
-  <button class="go wide" id="lock">Lock it in</button>`,'q');
-  wireQuit();
-  const draw=()=>{
-    const p=L.pos(lo),w=L.pos(hi)-p;
-    $('a').value=p*1000;$('b').value=(p+w)*1000;$('a').style.zIndex=p>.5?2:1;$('b').style.zIndex=p>.5?1:2;
-    $('fill').style.left=p*100+'%';$('fill').style.width=w*100+'%';
-    $('ta').value=num(lo,L.year);$('tb').value=num(hi,L.year);
-    $('a').setAttribute('aria-valuetext',show(lo,unit));$('b').setAttribute('aria-valuetext',show(hi,unit));
+  const i=G.i,id=G.q[i],[,q,,unit]=QUESTIONS[id],year=unit==='year';
+  let s='',done=false,picking=false;
+  screen(`<div class="pane full t${k}">${head(i)}<div class="time" role="timer" aria-label="Time left"><i id="t"></i></div>
+  <h2 class="q">${esc(q)}</h2><div class="entry" aria-live="polite"><b id="n"></b><span id="u"></span></div><div id="low"></div></div>`,k);
+  const val=()=>s===''||!(+s>0)?null:+s;
+  const paint=()=>{
+    const [a,b]=s.split('.'),txt=s===''?'?':(unit==='$'?'$':'')+(year?a:(+a||0).toLocaleString('en-US'))+(b===undefined?'':'.'+b);
+    $('n').textContent=txt;$('n').className=s?'':'none';
+    $('n').style.fontSize=`min(${Math.min(84,Math.floor(700/txt.length))}px,${Math.floor(155/txt.length)}vw)`;
+    const v=val();$('u').textContent=v>=1e6?show(v,unit):year?'year':unit==='$'?'dollars':unit;
+    if($('ok'))$('ok').disabled=v===null;
   };
-  const set=(end,v)=>{
-    v=clamp(v,L.lo,L.hi);if(L.year)v=Math.round(v);
-    let wide=false;
-    if(end==='a'){lo=v;if(hi<lo)hi=lo;if(L.pos(hi)-L.pos(lo)>MAXGAP+.003){hi=L.val(L.pos(lo)+MAXGAP);wide=true}}
-    else{hi=v;if(lo>hi)lo=hi;if(L.pos(hi)-L.pos(lo)>MAXGAP+.003){lo=L.val(L.pos(hi)-MAXGAP);wide=true}}
-    $('hint').textContent=wide?'A range can cover half the tape at most.':'Tighter wins, but only if you catch it.';draw();
+  const press=c=>{
+    if(picking)return;
+    if(c==='back')s=s.slice(0,-1);
+    else if(c==='.'){if(!year&&!s.includes('.'))s=(s||'0')+'.'}
+    else{
+      const n=s==='0'?c:s+c,[a,b='']=n.split('.');
+      if(/^0+$/.test(c)&&c.length>1&&(s===''||s.includes('.')))return;
+      if(a.length<=(year?4:11)&&b.length<=2)s=n;
+    }
+    paint();
   };
-  for(const e of ['a','b']){
-    $(e).oninput=()=>set(e,L.val($(e).value/1000));
-    $('t'+e).onchange=()=>{const v=parse($('t'+e).value);if(v>0)set(e,v);else{draw();$('hint').textContent='Type a number, like 1,200 or 3.5 million.'}};
-    $('t'+e).onfocus=()=>$('t'+e).select();
-    $('t'+e).onkeydown=x=>{if(x.key==='Enter')$('t'+e).blur()};
-  }
-  draw();
-  let done=false;
-  const lock=()=>{
-    if(done)return;
-    // Time can run out mid-typing: count what is in the box.
-    if(['ta','tb'].includes(document.activeElement?.id))document.activeElement.blur();
-    done=true;clearInterval(timer);G.r[k][i]=[lo,hi];markSeen(id);
-    G.mode==='local'&&G.r[1-k][i]===undefined?pass(1-k):reveal();
+  const pad=()=>{
+    picking=false;
+    const key=(c,l=c,x='',lab='')=>`<button class="key ${x}" data-c="${c}" ${lab?`aria-label="${lab}"`:''} ${year&&(c==='.'||c==='000'||c==='000000')?'disabled':''}>${l}</button>`;
+    $('low').innerHTML=`<div class="pad">${key(1)+key(2)+key(3)+key('back','⌫','','Delete')+key(4)+key(5)+key(6)+key('000','000','s','Add three zeros')+key(7)+key(8)+key(9)+key('000000','million','s','Add six zeros')+key('.','.','','Decimal point')+key(0)}<button class="key ok" id="ok" style="grid-column:span 2;font-size:19px">Next</button></div>`;
+    $('low').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>press(b.dataset.c));
+    $('ok').onclick=calls;paint();
   };
-  $('lock').onclick=lock;
+  const calls=()=>{
+    const v=val();if(v===null)return;picking=true;
+    $('low').innerHTML=`<div class="calls">${CALLS.map(([l,p],c)=>`<button class="call" data-k="${c}"><strong>${l}</strong><span>${reachText(id,v,c)}</span><em>+${p*worth(i)}</em></button>`).join('')}</div>
+    <p class="note">${G.mode==='send'?'A miss gives your friend':`Miss, and ${nm(1-k)} gets`} ${worth(i)}.</p><div style="text-align:center"><button class="link" id="edit">Change my number</button></div>`;
+    $('low').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>lock(+b.dataset.k));
+    $('edit').onclick=pad;$('low').querySelector('.call').focus({preventScroll:true});
+  };
+  const lock=c=>{
+    if(done)return;done=true;G.r[k][i]=[val(),c];markSeen(id);
+    G.mode==='local'&&G.r[1-k][i]===undefined?ready(1-k):reveal();
+  };
+  pad();
+  keys=e=>{
+    if(picking||e.metaKey||e.ctrlKey||e.altKey)return;
+    if(/^[0-9.]$/.test(e.key))press(e.key);
+    else if(e.key==='Backspace')press('back');
+    else if(e.key==='Enter'&&document.activeElement?.tagName!=='BUTTON'){e.preventDefault();calls()}
+  };
   const end=Date.now()+SECONDS*1000;
-  timer=setInterval(()=>{const s=Math.max(0,Math.ceil((end-Date.now())/1000));$('clock').textContent=s+'s';$('clock').classList.toggle('low',s<=5);if(!s)lock()},200);
+  timer=setInterval(()=>{const left=end-Date.now();$('t').style.transform=`scaleX(${Math.max(0,left/SECONDS/1000)})`;if(left<=0)lock(0)},250);
 }
+addEventListener('keydown',e=>keys&&keys(e));
 
 function reveal(){
-  const i=G.i,id=G.q[i],[,q,a,unit,note]=QUESTIONS[id],L=lineFor(id),solo=G.mode==='send';
-  const ks=solo?[0]:[0,1],hit=ks.map(k=>caught(id,G.r[k][i]));
-  let line;
-  if(solo)line=hit[0]?'You caught it. Now they have to be tighter.':'It got away. A wide catch will beat you here.';
-  else{
-    const p=points(i),v=worth(i)>1?'2 points':'the point';
-    line=p[0]&&p[1]?'Exactly the same gap. You both score.':p[0]||p[1]?`${tag(p[0]?0:1)} takes ${v}${hit[0]&&hit[1]?' with the tighter range':''}.`:'It slipped past both of you. No points.';
-  }
-  const bar=k=>{const r=G.r[k][i],p=L.pos(r[0]);
-    return `<div class="who"><span class="c${k}">${esc(G.names[k])}</span><span>${unit==='$'?show(r[0],unit):num(r[0],L.year)} to ${show(r[1],unit)}<span class="late">, ${hit[k]?'caught':'missed'}</span></span></div><div class="ruler"><div class="bar b${k}"><i style="left:${p*100}%;width:${(L.pos(r[1])-p)*100}%"></i></div></div>`};
-  const last=i===ROUNDS-1;
-  screen(`${head(i)}<h2 style="font-size:25px;margin-bottom:22px">${esc(q)}</h2>
-  ${ks.map(bar).join('')}<div class="ruler" style="margin-top:14px">${tape(L)}<span class="pin" style="left:${L.pos(a)*100}%"></span></div>
-  <div class="late" role="status"><div class="big answer">${show(a,unit)}</div><p class="soft">${esc(note)}</p><p style="font-size:20px"><b>${line}</b></p></div>
-  <button class="go wide" id="next">${last?'See the result':'Next round'}</button>`,'next');
-  wireQuit();
-  $('next').onclick=()=>{if(last)return finish();G.i++;G.mode==='local'?intro():turn(G.mode==='send'?0:1)};
+  const i=G.i,id=G.q[i],[,q,a,unit,note]=QUESTIONS[id],solo=G.mode==='send',last=i===ROUNDS-1;
+  const p=solo?null:points(i);
+  const side=k=>{
+    const r=G.r[k][i],ok=landed(id,r);
+    return `<div class="pane side t${k}">${solo?head(i):k===0?head(i+1).replace(/<span>.*<\/span>/,`<span>Round ${i+1} of ${ROUNDS}</span>`):''}<div class="row"><span>${nm(k)}</span></div>
+    <div class="row" style="align-items:center"><div class="guess">${r[0]===null?'No guess':show(r[0],unit==='$'||unit==='year'?unit:'').trim()}</div>${p?`<div class="pts ${p[k]?'':'zero'}"><div class="late">+${p[k]}</div></div>`:''}</div>
+    <p>${r[0]===null?'Ran out of time.':`${CALLS[r[1]][0]}: ${reachText(id,r[0],r[1])}`} <b class="late" style="display:inline-block">${ok?'Got it.':(r[0]===null?'':'Missed. ')+(solo?'':`${nm(1-k)} gets ${worth(i)}.`)}</b></p></div>`;
+  };
+  screen(`${side(0)}<div class="pane truth"><p>${esc(q)}</p><div class="ans" id="ans" aria-hidden="true"></div><p class="sr" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden" role="status">The answer is ${show(a,unit)}</p><small>${esc(note)}</small></div>
+  ${solo?'':side(1)}<div class="pane foot t${solo?0:1}"><button class="btn" id="next">${last?'See who won':'Next round'}</button></div>`);
+  if(solo&&last)$('next').textContent='Finish';
+  const t0=performance.now(),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const count=now=>{
+    const x=still?1:Math.min(1,Math.max(0,(now-t0-150)/900)),e=1-(1-x)**4;
+    $('ans').textContent=x===1?show(a,unit):show(unit==='year'?Math.round(a-120*(1-e)):a<10?+(a*e).toFixed(2):Math.round(a*e),unit);
+    if(x<1)counter=requestAnimationFrame(count);
+  };
+  count(t0);
+  $('next').onclick=()=>{if(last)return finish();G.i++;G.mode==='local'?ready(G.i%2):turn(G.mode==='send'?0:1)};
 }
 
-function shareBox(label,text){
-  return{html:`<div class="stack"><button class="go wide" id="share">${label}</button><div class="field"><label for="url">Or copy this link</label><input type="text" id="url" readonly value="${esc(linkFor())}"></div><p class="soft" id="copied" role="status"></p></div>`,
-  wire(){
-    $('url').onfocus=()=>$('url').select();
-    $('share').onclick=async()=>{
-      const url=$('url').value;
-      if(navigator.share&&matchMedia('(pointer:coarse)').matches)try{await navigator.share({text,url});return}catch(e){if(e.name==='AbortError')return}
-      try{await navigator.clipboard.writeText(url);$('copied').textContent='Link copied. Paste it to your friend.'}
-      catch{$('url').focus();$('copied').textContent='Select the link above and copy it.'}
-    };
-  }};
+const shareHtml=l=>`<button class="btn" id="share">${l}</button><p style="margin-top:14px"><label for="url">Or copy the link</label></p><input class="url" id="url" readonly value="${esc(linkFor())}"><p id="copied" role="status" style="min-height:1.4em;margin:6px 0"></p>`;
+function wireShare(text){
+  $('url').onfocus=()=>$('url').select();
+  $('share').onclick=async()=>{
+    const url=$('url').value;
+    if(navigator.share&&matchMedia('(pointer:coarse)').matches)try{await navigator.share({text,url});return}catch(e){if(e.name==='AbortError')return}
+    try{await navigator.clipboard.writeText(url);$('copied').textContent='Copied. Paste it to your friend.'}
+    catch{$('url').focus();$('copied').textContent='Select the link above and copy it.'}
+  };
 }
 function finish(){
   if(G.mode==='send'){
-    const n=G.q.filter((id,i)=>caught(id,G.r[0][i])).length,s=shareBox('Send the challenge','I caught '+n+' of 7 in Mind the Gap. Beat my ranges:');
-    screen(`<h2 style="margin:20px 0 8px">You caught ${n} of ${ROUNDS}.</h2><p>Send this link. Your friend gets the same questions, and sees your range after locking in each of theirs.</p>${s.html}<button class="quiet" id="home">Back to start</button>`);
-    s.wire();$('home').onclick=()=>home();return;
+    const n=G.q.filter((id,i)=>landed(id,G.r[0][i])).length;
+    screen(`<div class="pane full t0"><div class="mid"><h1 class="huge">You landed ${n} of ${ROUNDS}</h1><p class="lead">Now send it. Your friend gets the same questions and sees your guess after each of theirs.</p></div>${shareHtml('Send the challenge')}<button class="link" id="home">Back to start</button></div>`);
+    wireShare(`I landed ${n} of 7 in Mind the Gap. Your turn:`);$('home').onclick=()=>home();return;
   }
-  const t=totals(),w=t[0]===t[1]?-1:t[0]>t[1]?0:1;
-  const s=G.mode==='reply'?shareBox('Send back the result','Our Mind the Gap result:'):null;
-  screen(`<h1 style="margin:16px 0 6px;font-size:clamp(44px,13vw,76px);overflow-wrap:anywhere">${w<0?'Dead even':tag(w)+' wins'}</h1>
-  <p style="font-size:22px"><b>${tag(0)} ${t[0]}, ${tag(1)} ${t[1]}</b></p>
-  <table><thead><tr><th>Question</th><th>Answer</th><th>Won by</th></tr></thead><tbody>${G.q.map((id,i)=>{const p=points(i),Q=QUESTIONS[id];
-    return `<tr><td>${esc(Q[1])}</td><td>${show(Q[2],Q[3])}</td><td>${p[0]&&p[1]?'Both':p[0]?tag(0):p[1]?tag(1):'Nobody'}</td></tr>`}).join('')}</tbody></table>
-  ${s?s.html:''}<div class="stack">${G.mode==='local'?'<button class="go wide" id="again">Rematch</button>':''}<button class="wide" id="home">New match</button></div>`);
-  if(s)s.wire();$('home').onclick=()=>home();
-  if($('again'))$('again').onclick=()=>{G={mode:'local',names:G.names,q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};intro()};
+  const t=totals(),w=t[0]===t[1]?-1:t[0]>t[1]?0:1,tone=w<0?0:w;
+  screen(`<div class="pane full t${tone}"><h1 class="huge" style="margin-top:20px">${w<0?'Dead even':nm(w)+' wins'}</h1>
+  <div class="final" role="img" aria-label="${nm(0)} ${t[0]}, ${nm(1)} ${t[1]}">${t[0]}<i></i>${t[1]}</div><p><b>${nm(0)} vs ${nm(1)}</b></p>
+  <div style="margin-top:22px">${G.mode==='local'?'<button class="btn" id="again">Rematch</button><div class="gap"></div>':G.mode==='reply'?shareHtml('Send back the result'):''}<button class="btn alt" id="home">New match</button></div>
+  <ul class="recap">${G.q.map((id,i)=>{const p=points(i),Q=QUESTIONS[id];return `<li><span>${esc(Q[1])}<br><b>${show(Q[2],Q[3])}</b></span><span>${p[0]} – ${p[1]}</span></li>`}).join('')}</ul></div>`,tone);
+  if(G.mode==='reply')wireShare('Our Mind the Gap result:');
+  $('home').onclick=()=>home();
+  if($('again'))$('again').onclick=()=>{G={mode:'local',names:G.names,q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};ready(0)};
 }
 
 function start(){
-  clearInterval(timer);
   const m=location.hash.match(/^#c=(.+)$/);if(!m)return home();
-  const d=decode(m[1]);if(!d)return home('That challenge link is broken or was cut off. Ask your friend to send it again.');
+  const d=decode(m[1]);if(!d)return home('That challenge link is cut off or from an older version. Ask for a new one.');
   G={...d,i:0,sab:[true,true],by:{}};
   if(d.r[1].length){G.mode='result';return finish()}
   G.mode='reply';
-  screen(`<h1 style="font-size:clamp(44px,13vw,76px);overflow-wrap:anywhere">${tag(0)} challenged you</h1>
-  <p style="margin-top:16px">You'll get the same seven questions, with ${SECONDS} seconds for each. Set a range you think the answer is in. If you both catch it, the <b>tighter range wins</b>.</p>
-  <form class="stack" id="f"><div class="field"><label for="me" class="c1">Your name</label><input type="text" id="me" maxlength="14" autocomplete="off"></div><button class="go wide">Start round 1</button></form>`);
+  screen(`<form id="f" class="pane full t1"><div class="mid"><h1 class="huge">${nm(0)} wants a duel</h1><p class="lead">Seven questions, ${SECONDS} seconds each. Name a number, then say how sure you are. Bold calls score more, but a miss gives ${nm(0)} a point.</p></div>
+  <input class="nm" id="me" maxlength="12" placeholder="Your name" aria-label="Your name" autocomplete="off" style="margin-bottom:20px"><button class="btn">Start</button></form>`,1);
   $('f').onsubmit=e=>{e.preventDefault();G.names[1]=cleanName($('me').value,'Player 2');turn(1)};
 }
 addEventListener('hashchange',start);
