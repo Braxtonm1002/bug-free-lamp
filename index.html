@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mind the Gap</title>
+<meta name="description" content="A head-to-head guessing duel. Catch the answer in your range. The tighter range wins.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect y='9' width='32' height='14' fill='%23ffc933'/><path d='M4 9v7M12 9v9M20 9v7M28 9v9' stroke='%23162b26' stroke-width='2'/></svg>">
+<style>
+:root{--mat:#17493f;--deep:#0f342d;--line:#2a6256;--ink:#13241f;--paper:#fbf6e6;--tape:#ffc933;--p0:#ff8264;--p1:#8fd0ff;--soft:#bcd6cd}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:var(--mat);color:var(--paper);font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;min-height:100dvh;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:32px 32px}
+main{max-width:620px;margin:auto;padding:16px 20px 40px}
+h1,h2,.big{font-family:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",Impact,sans-serif;font-stretch:condensed;font-weight:800;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(52px,17vw,96px);letter-spacing:-.02em}
+h2{font-size:34px}
+p{margin:0 0 14px;text-wrap:pretty}
+.soft{color:var(--soft)}
+button,input{font:inherit;color:inherit}
+button{min-height:52px;padding:10px 20px;border:2px solid var(--paper);border-radius:6px;background:var(--mat);color:var(--paper);font-weight:700;cursor:pointer}
+button:hover{background:var(--line)}
+button.go{background:var(--tape);border-color:var(--tape);color:var(--ink)}
+button.go:hover{background:#ffd966}
+button.wide{width:100%}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.quiet{border:0;background:none;min-height:44px;padding:0 4px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.quiet:hover{background:none}
+.stack{display:grid;gap:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field label{display:block;font-weight:700;margin-bottom:4px}
+input[type=text]{width:100%;min-width:0;height:52px;padding:0 12px;border:2px solid transparent;border-radius:6px;background:var(--paper);color:var(--ink)}
+.c0{color:var(--p0)}.c1{color:var(--p1)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;margin-bottom:20px}
+.score{display:flex;gap:18px;font-weight:700;min-width:0}
+.score span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32vw}
+.card{background:var(--paper);color:var(--ink);padding:18px 20px 20px;border-radius:4px;margin:0 0 18px}
+.card h2{font-size:clamp(27px,7.4vw,36px)}
+.meta{display:flex;justify-content:space-between;gap:10px;font-weight:700;margin-bottom:8px;font-size:15px}
+.clock{font-variant-numeric:tabular-nums}
+.clock.low{color:#b3260e}
+/* tape measure */
+.ruler{position:relative;margin:0 14px}
+.tape{position:relative;height:58px;background:var(--tape);margin:0 -14px;border-radius:3px}
+.tick{position:absolute;top:0;width:1px;height:12px;background:var(--ink)}
+.tick.m{height:22px;width:2px}
+.tick b{position:absolute;top:24px;left:0;transform:translateX(-50%);font-size:13px;color:var(--ink);white-space:nowrap}
+.fill{position:absolute;top:0;height:58px;background:rgba(19,36,31,.24);border:solid var(--ink);border-width:0 3px;pointer-events:none}
+.slide{position:absolute;left:-14px;width:calc(100% + 28px);top:-10px;height:112px;margin:0;-webkit-appearance:none;appearance:none;background:none;pointer-events:none}
+.slide::-webkit-slider-runnable-track{height:112px;background:none}
+.slide::-moz-range-track{height:112px;background:none}
+.slide::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:28px;height:112px;border:0;border-radius:6px;cursor:grab;background:linear-gradient(var(--c),var(--c)) center/4px 70px no-repeat,radial-gradient(circle at 50% 95px,var(--c) 13px,transparent 14px)}
+.slide::-moz-range-thumb{pointer-events:auto;width:28px;height:112px;border:0;border-radius:6px;cursor:grab;background:linear-gradient(var(--c),var(--c)) center/4px 70px no-repeat,radial-gradient(circle at 50% 95px,var(--c) 13px,transparent 14px)}
+.slide:focus-visible{outline:none}
+.slide:focus-visible::-webkit-slider-thumb{outline:3px solid #fff}
+.slide:focus-visible::-moz-range-thumb{outline:3px solid #fff}
+.pad{height:52px}
+.ends{margin:12px 0 6px}
+.hint{min-height:1.5em;margin-bottom:12px;font-size:15px}
+/* reveal */
+.bar{position:relative;height:30px;margin:8px 0}
+.bar i{position:absolute;top:0;bottom:0;min-width:4px;border-radius:3px;animation:grow .55s cubic-bezier(.2,.8,.2,1) backwards}
+.bar.b0 i{background:var(--p0)}.bar.b1 i{background:var(--p1);animation-delay:.25s}
+.who{display:flex;justify-content:space-between;gap:12px;font-weight:700;font-size:15px}
+.who span:last-child{text-align:right}
+.pin{position:absolute;top:-8px;bottom:-8px;width:4px;margin-left:-2px;background:#fff;box-shadow:0 0 0 2px var(--ink);z-index:2;animation:drop .4s 1.1s cubic-bezier(.3,1.5,.5,1) backwards}
+.late{animation:fade .3s 1.4s backwards}
+.answer{font-size:clamp(44px,13vw,68px);color:var(--tape);margin:20px 0 4px}
+@keyframes grow{from{transform:scaleX(0);opacity:0}}
+@keyframes drop{from{transform:translateY(-60px);opacity:0}}
+@keyframes fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.hero{margin:10px 0 26px}
+.hero .tape{height:44px;margin:14px 0 22px}
+.hero .fill{height:44px}
+table{width:100%;border-collapse:collapse;margin:20px 0;font-size:15px;background:var(--deep)}
+td,th{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+td:last-child,th:last-child{text-align:right}
+.pick{text-align:left;font-weight:600;line-height:1.3}
+</style>
+</head>
+<body><main id="app"></main>
+<script src="questions.js"></script>
+<script src="game.js"></script>
+</body></html>
