@@ -17,6 +17,7 @@ const addScript=src=>new Promise((ok,no)=>{
 // Only fetched when someone opens a live room. The second address is a backup.
 async function loadPeer(){for(const u of PEER_JS){if(window.Peer)return;try{return await addScript(u)}catch{}}throw Error('peerjs')}
 function hangup(){
+  leaveParty();
   if(!L)return;const l=L;L=null;clearInterval(l.beat);clearTimeout(l.tryer);
   try{l.wake?.release()}catch{}
   if(l.c?.open)try{l.c.send({t:'bye'})}catch{}
