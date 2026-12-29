@@ -18,4 +18,6 @@ Open `index.html` to play. Add questions at the **end** of `questions.js`; exist
 
 After changing `style.css`, `questions.js` or `game.js`, change the matching `?v=` value in `index.html`. It makes browsers load the new file instead of mixing old and new ones from their cache.
 
-The daily draws from the first `DAILY_POOL` questions (see `game.js`). Questions added after that only appear in matches until you raise it, which reshuffles the schedule.
+The daily draws from the first `DAILY_POOL` questions (see `game.js`). Questions added after that only appear in matches until you raise it (in steps of 14), which reshuffles the schedule.
+
+Answers were checked against web sources in December 2026. The national park count and the records can change.

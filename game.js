@@ -50,8 +50,9 @@ function deal(n,avoid=[]){
 function markSeen(id){const s=store.get('seen',[]);store.set('seen',[...new Set([...(Array.isArray(s)?s:[]),id])])}
 
 /* ---------- today's seven ---------- */
-// The daily uses the first DAILY_POOL questions. Changing it reshuffles the schedule for everyone.
-const DAILY_POOL=70,EMOJI=['🟡','🟢','🎯'];
+// The daily started with 70 questions and grew to DAILY_POOL on day GREW, so days before that keep their set.
+// DAILY_POOL must be a multiple of 14. Changing it reshuffles the schedule for everyone.
+const DAILY_POOL=112,GREW=3,EMOJI=['🟡','🟢','🎯'];
 const today=()=>{const d=new Date();return Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,28))/864e5)};
 const dateText=n=>new Date(Date.UTC(2026,11,28+n)).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 function shuffler(seed){
@@ -66,11 +67,19 @@ function spread(ids,hands,mix){
   return out;
 }
 // Two fixed halves take turns, each reshuffled every time, so a question never returns within days.
-function dailySet(n){
-  const half=DAILY_POOL/2,days=half/ROUNDS,block=Math.floor(n/days),mix=shuffler(block*7919+17);
-  const ids=spread([...Array(DAILY_POOL).keys()],2,shuffler(1))[((block%2)+2)%2];
-  return mix(mix(spread(ids,days,mix))[((n%days)+days)%days]);
+function fromHalves(n,halves){
+  const days=halves[0].length/ROUNDS,block=Math.floor(n/days),mix=shuffler(block*7919+17);
+  return mix(mix(spread(halves[((block%2)+2)%2],days,mix))[((n%days)+days)%days]);
 }
+const firstHalves=spread([...Array(70).keys()],2,shuffler(1));
+const firstDays=n=>fromHalves(n,firstHalves);
+const grownHalves=(()=>{
+  const all=[...Array(DAILY_POOL).keys()],used=[...Array(GREW).keys()].flatMap(firstDays);
+  const fresh=all.filter(i=>i>=70),rest=shuffler(2)(all.filter(i=>i<70&&!used.includes(i)));
+  const a=[...fresh,...rest].slice(0,DAILY_POOL/2);
+  return[a,all.filter(i=>!a.includes(i))];
+})();
+const dailySet=n=>n<GREW?firstDays(n):fromHalves(n-GREW,grownHalves);
 function dailySaved(){
   const d=store.get('daily',null),n=today();
   return d&&d.day===n&&Array.isArray(d.r)&&d.r.length<=ROUNDS&&d.r.every(x=>Array.isArray(x)&&(x[0]===null||x[0]>0)&&[0,1,2].includes(x[1]))?d:{day:n,r:[]};
