@@ -114,13 +114,13 @@ function encode(){
   const both=G.r[1].length,d={v:2,q:G.q,n:both?G.names:[G.names[0]],r:both?G.r:[G.r[0]]};
   return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(d)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+const okQuestions=q=>Array.isArray(q)&&q.length===ROUNDS&&new Set(q).size===ROUNDS&&q.every(i=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length);
+const okAnswer=x=>Array.isArray(x)&&x.length===2&&(x[0]===null||Number.isFinite(x[0])&&x[0]>0&&x[0]<1e12)&&[0,1,2].includes(x[1]);
 function decode(s){
   try{
     const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
-    const okQ=Array.isArray(d.q)&&d.q.length===ROUNDS&&new Set(d.q).size===ROUNDS&&d.q.every(i=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length);
-    const okR=Array.isArray(d.r)&&[1,2].includes(d.r.length)&&d.r.every(p=>Array.isArray(p)&&p.length===ROUNDS&&p.every(x=>
-      Array.isArray(x)&&x.length===2&&(x[0]===null||Number.isFinite(x[0])&&x[0]>0&&x[0]<1e12)&&[0,1,2].includes(x[1])));
-    if(d.v!==2||!okQ||!okR||!Array.isArray(d.n))return null;
+    const okR=Array.isArray(d.r)&&[1,2].includes(d.r.length)&&d.r.every(p=>Array.isArray(p)&&p.length===ROUNDS&&p.every(okAnswer));
+    if(d.v!==2||!okQuestions(d.q)||!okR||!Array.isArray(d.n))return null;
     return{q:d.q,r:[d.r[0],d.r[1]||[]],names:[cleanName(d.n[0],'Player 1'),cleanName(d.n[1],'Player 2')]};
   }catch{return null}
 }
@@ -141,19 +141,19 @@ function head(n){
 }
 
 function home(msg=''){
-  G=null;if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+  hangup();G=null;if(location.hash)history.replaceState(null,'',location.pathname+location.search);
   const done=dailySaved().r.length;let n=store.get('names',[]);if(!Array.isArray(n))n=[];
   screen(`<form id="f" class="home" style="flex:1;display:flex;flex-direction:column">
-  <div class="pane t0 a"><h1>Mind<br>the Gap</h1><p class="lead" style="margin-top:20px">Name a number. Say how sure you are. Bold calls score more, but a miss gives your rival a point.</p><button type="button" class="btn" id="daily" style="margin-top:20px">${['Play today\'s seven','Continue today\'s seven','See today\'s score'][done===0?0:done<ROUNDS?1:2]}</button>${msg?`<p role="alert" style="margin-top:14px"><b>${esc(msg)}</b></p>`:''}</div>
+  <div class="pane t0 a"><h1>Mind<br>the Gap</h1><p class="lead" style="margin-top:20px">Name a number. Say how sure you are. Bold calls score more, but a miss gives your rival a point.</p><button type="button" class="btn" id="daily" style="margin-top:20px">${['Play today\'s seven','Continue today\'s seven','See today\'s score'][done===0?0:done<ROUNDS?1:2]}</button><div class="gap"></div><button type="button" class="btn alt" id="live">Play live on two phones</button>${msg?`<p role="alert" style="margin-top:14px"><b>${esc(msg)}</b></p>`:''}</div>
   <div class="pane t1 b"><div class="vs"><input class="nm" id="n0" maxlength="12" placeholder="Player 1" aria-label="Player 1 name" autocomplete="off" value="${esc(n[0]||'')}"><span>vs</span><input class="nm" id="n1" maxlength="12" placeholder="Player 2" aria-label="Player 2 name" autocomplete="off" value="${esc(n[1]||'')}"></div>
-  <button class="btn">Play on one screen</button><div class="gap"></div><button type="button" class="btn alt" id="send">Challenge by link</button></div></form>`);
+  <div class="sab" style="margin:0"><button class="btn">One screen</button><button type="button" class="btn alt" id="send">By link</button></div></div></form>`);
   const begin=mode=>{
     const v=[$('n0').value,$('n1').value];store.set('names',v);
     G={mode,names:v.map((x,k)=>cleanName(x,'Player '+(k+1))),q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};
     mode==='local'?ready(0):turn(0);
   };
   $('f').onsubmit=e=>{e.preventDefault();begin('local')};
-  $('send').onclick=()=>begin('send');$('daily').onclick=daily;
+  $('send').onclick=()=>begin('send');$('daily').onclick=daily;$('live').onclick=()=>liveHome();
 }
 
 // Hand-over screen, filled with the colour of whoever plays next.
@@ -177,7 +177,7 @@ function turn(k){
   const i=G.i,id=G.q[i],[,q,,unit]=QUESTIONS[id],year=unit==='year';
   let s='',done=false,picking=false;
   screen(`<div class="pane full t${k}">${head(i)}<div class="time" role="timer" aria-label="Time left"><i id="t"></i></div>
-  <h2 class="q">${esc(q)}</h2><div class="entry" aria-live="polite"><b id="n"></b><span id="u"></span></div><div id="low"></div></div>`,k);
+  <h2 class="q">${esc(q)}</h2><div class="entry" aria-live="polite"><b id="n"></b><span id="u"></span></div><p class="note" id="rival" role="status" hidden></p><div id="low"></div></div>`,k);
   const val=()=>s===''||!(+s>0)?null:+s;
   const paint=()=>{
     const [a,b]=s.split('.'),txt=s===''?'?':(unit==='$'?'$':'')+(year?a:(+a||0).toLocaleString('en-US'))+(b===undefined?'':'.'+b);
@@ -212,7 +212,7 @@ function turn(k){
     $('edit').onclick=pad;$('low').querySelector('.call').focus({preventScroll:true});
   };
   const lock=c=>{
-    if(done)return;done=true;G.r[k][i]=[val(),c];markSeen(id);if(G.mode==='daily')store.set('daily',{day:G.day,r:G.r[0]});
+    if(done)return;done=true;G.r[k][i]=[val(),c];markSeen(id);if(G.mode==='live')return lockLive();if(G.mode==='daily')store.set('daily',{day:G.day,r:G.r[0]});
     G.mode==='local'&&G.r[1-k][i]===undefined?ready(1-k):reveal();
   };
   pad();
@@ -222,7 +222,8 @@ function turn(k){
     else if(e.key==='Backspace')press('back');
     else if(e.key==='Enter'&&document.activeElement?.tagName!=='BUTTON'){e.preventDefault();calls()}
   };
-  const end=Date.now()+SECONDS*1000;
+  let end=Date.now()+SECONDS*1000;
+  if(G.mode==='live')G.hurry=()=>{end=Math.min(end,Date.now()+HURRY*1000);$('rival').hidden=false;$('rival').innerHTML=`<b>${nm(1-k)} is locked in. Hurry!</b>`};
   timer=setInterval(()=>{const left=end-Date.now();$('t').style.transform=`scaleX(${Math.max(0,left/SECONDS/1000)})`;if(left<=0)lock(0)},250);
 }
 addEventListener('keydown',e=>keys&&keys(e));
@@ -246,7 +247,7 @@ function reveal(){
     if(x<1)counter=requestAnimationFrame(count);
   };
   count(t0);
-  $('next').onclick=()=>{if(last)return day?dailyDone():finish();G.i++;G.mode==='local'?ready(G.i%2):turn(solo?0:1)};
+  $('next').onclick=()=>{if(G.mode==='live'&&!last)return nextLive();if(last)return day?dailyDone():finish();G.i++;G.mode==='local'?ready(G.i%2):turn(solo?0:1)};
 }
 
 const shareHtml=l=>`<button class="btn" id="share">${l}</button><p style="margin-top:14px"><label for="url">Or copy the link</label></p><input class="url" id="url" readonly value="${esc(linkFor())}"><p id="copied" role="status" style="min-height:1.4em;margin:6px 0"></p>`;
@@ -268,14 +269,18 @@ function finish(){
   const t=totals(),w=t[0]===t[1]?-1:t[0]>t[1]?0:1,tone=w<0?0:w;
   screen(`<div class="pane full t${tone}"><h1 class="huge" style="margin-top:20px">${w<0?'Dead even':nm(w)+' wins'}</h1>
   <div class="final" role="img" aria-label="${nm(0)} ${t[0]}, ${nm(1)} ${t[1]}">${t[0]}<i></i>${t[1]}</div><p><b>${nm(0)} vs ${nm(1)}</b></p>
-  <div style="margin-top:22px">${G.mode==='local'?'<button class="btn" id="again">Rematch</button><div class="gap"></div>':G.mode==='reply'?shareHtml('Send back the result'):''}<button class="btn alt" id="home">New match</button></div>
+  <div style="margin-top:22px">${G.mode==='local'||G.mode==='live'?'<button class="btn" id="again">Rematch</button><div class="gap"></div>':G.mode==='reply'?shareHtml('Send back the result'):''}<button class="btn alt" id="home">New match</button></div>
   <ul class="recap">${G.q.map((id,i)=>{const p=points(i),Q=QUESTIONS[id];return `<li><span>${esc(Q[1])}<br><b>${show(Q[2],Q[3])}</b></span><span>${p[0]} – ${p[1]}</span></li>`}).join('')}</ul></div>`,tone);
   if(G.mode==='reply')wireShare('Our Mind the Gap result:');
   $('home').onclick=()=>home();
-  if($('again'))$('again').onclick=()=>{G={mode:'local',names:G.names,q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};ready(0)};
+  if(G.mode==='live'){G.over=true;$('again').onclick=askAgain;againLive();if(!L){$('again').disabled=true;$('again').textContent='Your friend left'}}
+  else if($('again'))$('again').onclick=()=>{G={mode:'local',names:G.names,q:deal(ROUNDS),r:[[],[]],i:0,sab:[false,false],by:{}};ready(0)};
 }
 
 function start(){
+  hangup();
+  const room=location.hash.match(/^#live=([A-Za-z0-9]{5})$/);
+  if(room){history.replaceState(null,'',location.pathname+location.search);return liveHome('',cleanCode(room[1]))}
   const m=location.hash.match(/^#c=(.+)$/);if(!m)return home();
   const d=decode(m[1]);if(!d)return home('That challenge link is cut off or from an older version. Ask for a new one.');
   G={...d,i:0,sab:[true,true],by:{}};

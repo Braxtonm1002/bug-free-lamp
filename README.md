@@ -11,6 +11,7 @@ A head-to-head guessing duel. Both players get the same question, name a number,
 Miss your call and your rival gets 1. The last of seven rounds counts double.
 
 - **Today's seven:** one solo try a day at the same seven questions as everyone else, with a score to share. A miss costs a point. The date comes from the player's own device.
+- **Play live on two phones:** one player opens a room and sends the link or code. Both get each question at the same moment, and once one locks in, the other has 10 seconds. There is no sabotage.
 - **Play on one screen:** pass it back and forth. Each player can sabotage once per match by choosing the question.
 - **Challenge by link:** play first, then send a link. Your friend plays the same questions and can send the result back. The match lives in the link, so there is no server.
 
@@ -21,3 +22,5 @@ After changing `style.css`, `questions.js` or `game.js`, change the matching `?v
 The daily draws from the first `DAILY_POOL` questions (see `game.js`). Questions added after that only appear in matches until you raise it (in steps of 14), which reshuffles the schedule.
 
 Answers were checked against web sources in December 2026. The national park count and the records can change.
+
+Live mode (`live.js`) uses PeerJS 1.5.5, loaded from a public CDN when a room is opened. PeerJS's free public service introduces the two phones, then they connect directly and exchange names and answers. Some networks block direct connections; link challenges work everywhere.
