@@ -37,6 +37,7 @@ function totals(n=ROUNDS){const t=[0,0];for(let i=0;i<n;i++)points(i).forEach((p
 
 /* ---------- choosing questions ---------- */
 function deal(n,avoid=[]){
+  avoid=[...avoid,...dailySet(today())]; // keep today's seven a surprise
   let seen=store.get('seen',[]);if(!Array.isArray(seen))seen=[];
   let pool=QUESTIONS.map((_,i)=>i).filter(i=>!seen.includes(i)&&!avoid.includes(i));
   if(pool.length<n*3){seen=[];store.set('seen',[]);pool=QUESTIONS.map((_,i)=>i).filter(i=>!avoid.includes(i))}
@@ -47,6 +48,57 @@ function deal(n,avoid=[]){
   return out;
 }
 function markSeen(id){const s=store.get('seen',[]);store.set('seen',[...new Set([...(Array.isArray(s)?s:[]),id])])}
+
+/* ---------- today's seven ---------- */
+// The daily uses the first DAILY_POOL questions. Changing it reshuffles the schedule for everyone.
+const DAILY_POOL=70,EMOJI=['🟡','🟢','🎯'];
+const today=()=>{const d=new Date();return Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,28))/864e5)};
+const dateText=n=>new Date(Date.UTC(2026,11,28+n)).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+function shuffler(seed){
+  let a=seed>>>0;
+  const rnd=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  return l=>{l=[...l];for(let i=l.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[l[i],l[j]]=[l[j],l[i]]}return l};
+}
+// Deals like cards sorted by category, so every hand gets a mix.
+function spread(ids,hands,mix){
+  const out=Array.from({length:hands},()=>[]);
+  mix(ids).sort((a,b)=>QUESTIONS[a][0]<QUESTIONS[b][0]?-1:QUESTIONS[a][0]>QUESTIONS[b][0]?1:0).forEach((id,i)=>out[i%hands].push(id));
+  return out;
+}
+// Two fixed halves take turns, each reshuffled every time, so a question never returns within days.
+function dailySet(n){
+  const half=DAILY_POOL/2,days=half/ROUNDS,block=Math.floor(n/days),mix=shuffler(block*7919+17);
+  const ids=spread([...Array(DAILY_POOL).keys()],2,shuffler(1))[((block%2)+2)%2];
+  return mix(mix(spread(ids,days,mix))[((n%days)+days)%days]);
+}
+function dailySaved(){
+  const d=store.get('daily',null),n=today();
+  return d&&d.day===n&&Array.isArray(d.r)&&d.r.length<=ROUNDS&&d.r.every(x=>Array.isArray(x)&&(x[0]===null||x[0]>0)&&[0,1,2].includes(x[1]))?d:{day:n,r:[]};
+}
+const dailyPoints=i=>{const r=G.r[0][i];return worth(i)*(landed(G.q[i],r)?CALLS[r[1]][1]:-1)};
+const dailyTotal=(n=ROUNDS)=>{let t=0;for(let i=0;i<n;i++)t+=dailyPoints(i);return t};
+const signed=n=>n>0?'+'+n:n<0?'−'+-n:'0';
+const plural=n=>`${n<0?'−'+-n:n} point${Math.abs(n)===1?'':'s'}`;
+function daily(){
+  const d=dailySaved();
+  G={mode:'daily',day:d.day,names:['You',''],q:dailySet(d.day),r:[d.r,[]],i:d.r.length,sab:[true,true],by:{}};
+  d.r.length===ROUNDS?dailyDone():turn(0);
+}
+function dailyDone(){
+  const t=dailyTotal(),row=G.q.map((id,i)=>landed(id,G.r[0][i])?EMOJI[G.r[0][i][1]]:'❌').join(' ');
+  const text=`Mind the Gap, ${dateText(G.day)}\n${row}\n${plural(t)}\n${location.href.split('#')[0]}`;
+  screen(`<div class="pane full t1"><div class="bar"><span>Today's seven, ${dateText(G.day)}</span></div><h1 class="final" style="margin-top:24px" aria-label="${plural(t)}">${t<0?'−'+-t:t}</h1><p class="lead"><b>${Math.abs(t)===1?'point':'points'}</b> out of a possible 24</p>
+  <p class="emoji" aria-hidden="true">${row}</p>
+  <button class="btn" id="share">Share my score</button><p id="copied" role="status" style="min-height:1.4em;margin:8px 0"></p><button class="btn alt" id="home">Play a friend</button>
+  <p style="margin-top:20px">A new seven arrives at midnight.</p>
+  <ul class="recap">${G.q.map((id,i)=>{const Q=QUESTIONS[id],[v,c]=G.r[0][i];return `<li><span>${esc(Q[1])}<br><b>${show(Q[2],Q[3])}</b><br>${v===null?'You ran out of time':`You said ${Q[3]==='$'?show(v,'$'):num(v,Q[3]==='year')}, ${CALLS[c][0].toLowerCase()}`}</span><span>${signed(dailyPoints(i))}</span></li>`}).join('')}</ul></div>`,1);
+  $('home').onclick=()=>home();
+  $('share').onclick=async()=>{
+    if(navigator.share&&matchMedia('(pointer:coarse)').matches)try{await navigator.share({text});return}catch(e){if(e.name==='AbortError')return}
+    try{await navigator.clipboard.writeText(text);$('copied').textContent='Copied. Paste it in the group chat.'}
+    catch{$('copied').innerText=text}
+  };
+}
 
 /* ---------- challenge links ---------- */
 function encode(){
@@ -71,19 +123,19 @@ function screen(html,tone=0){
   app.innerHTML=html;scrollTo(0,0);
   document.querySelector('meta[name=theme-color]').content=tone?'#d6f24b':'#b9a5ff';
   const h=app.querySelector('h1,h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}
-  if($('quit'))$('quit').onclick=()=>{if(confirm('Quit this match?'))home()};
+  if($('quit'))$('quit').onclick=()=>{if(G.mode==='daily'||confirm('Quit this match?'))home()};
 }
 const nm=k=>esc(G.names[k]);
 function head(n){
-  const t=G.mode==='send'?null:totals(n);
-  return `<div class="bar">${t?`<span>${nm(0)} ${t[0]}</span><span>${nm(1)} ${t[1]}</span>`:`<span>Round ${G.i+1} of ${ROUNDS}</span>`}<button class="x" id="quit" aria-label="Quit match">×</button></div>`;
+  const day=G.mode==='daily',t=G.mode==='send'||day?null:totals(n);
+  return `<div class="bar">${day?`<span>Round ${G.i+1} of ${ROUNDS}</span><span>${plural(dailyTotal(n))}</span>`:t?`<span>${nm(0)} ${t[0]}</span><span>${nm(1)} ${t[1]}</span>`:`<span>Round ${G.i+1} of ${ROUNDS}</span>`}<button class="x" id="quit" aria-label="Quit match">×</button></div>`;
 }
 
 function home(msg=''){
   G=null;if(location.hash)history.replaceState(null,'',location.pathname+location.search);
-  let n=store.get('names',[]);if(!Array.isArray(n))n=[];
+  const done=dailySaved().r.length;let n=store.get('names',[]);if(!Array.isArray(n))n=[];
   screen(`<form id="f" class="home" style="flex:1;display:flex;flex-direction:column">
-  <div class="pane t0 a"><h1>Mind<br>the Gap</h1><p class="lead" style="margin-top:20px">Name a number. Say how sure you are. Bold calls score more, but a miss gives your rival a point.</p>${msg?`<p role="alert" style="margin-top:14px"><b>${esc(msg)}</b></p>`:''}</div>
+  <div class="pane t0 a"><h1>Mind<br>the Gap</h1><p class="lead" style="margin-top:20px">Name a number. Say how sure you are. Bold calls score more, but a miss gives your rival a point.</p><button type="button" class="btn" id="daily" style="margin-top:20px">${['Play today\'s seven','Continue today\'s seven','See today\'s score'][done===0?0:done<ROUNDS?1:2]}</button>${msg?`<p role="alert" style="margin-top:14px"><b>${esc(msg)}</b></p>`:''}</div>
   <div class="pane t1 b"><div class="vs"><input class="nm" id="n0" maxlength="12" placeholder="Player 1" aria-label="Player 1 name" autocomplete="off" value="${esc(n[0]||'')}"><span>vs</span><input class="nm" id="n1" maxlength="12" placeholder="Player 2" aria-label="Player 2 name" autocomplete="off" value="${esc(n[1]||'')}"></div>
   <button class="btn">Play on one screen</button><div class="gap"></div><button type="button" class="btn alt" id="send">Challenge by link</button></div></form>`);
   const begin=mode=>{
@@ -92,7 +144,7 @@ function home(msg=''){
     mode==='local'?ready(0):turn(0);
   };
   $('f').onsubmit=e=>{e.preventDefault();begin('local')};
-  $('send').onclick=()=>begin('send');
+  $('send').onclick=()=>begin('send');$('daily').onclick=daily;
 }
 
 // Hand-over screen, filled with the colour of whoever plays next.
@@ -146,12 +198,12 @@ function turn(k){
   const calls=()=>{
     const v=val();if(v===null)return;picking=true;
     $('low').innerHTML=`<div class="calls">${CALLS.map(([l,p],c)=>`<button class="call" data-k="${c}"><strong>${l}</strong><span>${reachText(id,v,c)}</span><em>+${p*worth(i)}</em></button>`).join('')}</div>
-    <p class="note">${G.mode==='send'?'A miss gives your friend':`Miss, and ${nm(1-k)} gets`} ${worth(i)}.</p><div style="text-align:center"><button class="link" id="edit">Change my number</button></div>`;
+    <p class="note">${G.mode==='daily'?'A miss costs you':G.mode==='send'?'A miss gives your friend':`Miss, and ${nm(1-k)} gets`} ${worth(i)}.</p><div style="text-align:center"><button class="link" id="edit">Change my number</button></div>`;
     $('low').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>lock(+b.dataset.k));
     $('edit').onclick=pad;$('low').querySelector('.call').focus({preventScroll:true});
   };
   const lock=c=>{
-    if(done)return;done=true;G.r[k][i]=[val(),c];markSeen(id);
+    if(done)return;done=true;G.r[k][i]=[val(),c];markSeen(id);if(G.mode==='daily')store.set('daily',{day:G.day,r:G.r[0]});
     G.mode==='local'&&G.r[1-k][i]===undefined?ready(1-k):reveal();
   };
   pad();
@@ -167,17 +219,17 @@ function turn(k){
 addEventListener('keydown',e=>keys&&keys(e));
 
 function reveal(){
-  const i=G.i,id=G.q[i],[,q,a,unit,note]=QUESTIONS[id],solo=G.mode==='send',last=i===ROUNDS-1;
-  const p=solo?null:points(i);
+  const i=G.i,id=G.q[i],[,q,a,unit,note]=QUESTIONS[id],day=G.mode==='daily',solo=G.mode==='send'||day,last=i===ROUNDS-1;
+  const p=day?[dailyPoints(i)]:solo?null:points(i);
   const side=k=>{
     const r=G.r[k][i],ok=landed(id,r);
     return `<div class="pane side t${k}">${solo?head(i):k===0?head(i+1).replace(/<span>.*<\/span>/,`<span>Round ${i+1} of ${ROUNDS}</span>`):''}<div class="row"><span>${nm(k)}</span></div>
-    <div class="row" style="align-items:center"><div class="guess">${r[0]===null?'No guess':show(r[0],unit==='$'||unit==='year'?unit:'').trim()}</div>${p?`<div class="pts ${p[k]?'':'zero'}"><div class="late">+${p[k]}</div></div>`:''}</div>
+    <div class="row" style="align-items:center"><div class="guess">${r[0]===null?'No guess':show(r[0],unit==='$'||unit==='year'?unit:'').trim()}</div>${p?`<div class="pts ${p[k]?'':'zero'}"><div class="late">${p[k]?signed(p[k]):'+0'}</div></div>`:''}</div>
     <p>${r[0]===null?'Ran out of time.':`${CALLS[r[1]][0]}: ${reachText(id,r[0],r[1])}`} <b class="late" style="display:inline-block">${ok?'Got it.':(r[0]===null?'':'Missed. ')+(solo?'':`${nm(1-k)} gets ${worth(i)}.`)}</b></p></div>`;
   };
   screen(`${side(0)}<div class="pane truth"><p>${esc(q)}</p><div class="ans" id="ans" aria-hidden="true"></div><p class="sr" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden" role="status">The answer is ${show(a,unit)}</p><small>${esc(note)}</small></div>
   ${solo?'':side(1)}<div class="pane foot t${solo?0:1}"><button class="btn" id="next">${last?'See who won':'Next round'}</button></div>`);
-  if(solo&&last)$('next').textContent='Finish';
+  if(solo&&last)$('next').textContent=day?'See my score':'Finish';
   const t0=performance.now(),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
   const count=now=>{
     const x=still?1:Math.min(1,Math.max(0,(now-t0-150)/900)),e=1-(1-x)**4;
@@ -185,7 +237,7 @@ function reveal(){
     if(x<1)counter=requestAnimationFrame(count);
   };
   count(t0);
-  $('next').onclick=()=>{if(last)return finish();G.i++;G.mode==='local'?ready(G.i%2):turn(G.mode==='send'?0:1)};
+  $('next').onclick=()=>{if(last)return day?dailyDone():finish();G.i++;G.mode==='local'?ready(G.i%2):turn(solo?0:1)};
 }
 
 const shareHtml=l=>`<button class="btn" id="share">${l}</button><p style="margin-top:14px"><label for="url">Or copy the link</label></p><input class="url" id="url" readonly value="${esc(linkFor())}"><p id="copied" role="status" style="min-height:1.4em;margin:6px 0"></p>`;

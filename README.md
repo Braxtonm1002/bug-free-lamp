@@ -10,9 +10,12 @@ A head-to-head guessing duel. Both players get the same question, name a number,
 
 Miss your call and your rival gets 1. The last of seven rounds counts double.
 
+- **Today's seven:** one solo try a day at the same seven questions as everyone else, with a score to share. A miss costs a point. The date comes from the player's own device.
 - **Play on one screen:** pass it back and forth. Each player can sabotage once per match by choosing the question.
 - **Challenge by link:** play first, then send a link. Your friend plays the same questions and can send the result back. The match lives in the link, so there is no server.
 
 Open `index.html` to play. Add questions at the **end** of `questions.js`; existing links refer to them by position.
 
 After changing `style.css`, `questions.js` or `game.js`, change the matching `?v=` value in `index.html`. It makes browsers load the new file instead of mixing old and new ones from their cache.
+
+The daily draws from the first `DAILY_POOL` questions (see `game.js`). Questions added after that only appear in matches until you raise it, which reshuffles the schedule.
